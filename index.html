@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DIVE SEARCH | IVE 名場面搜尋庫 × 韓文學習網</title>
+   <!-- 請確認這三行是完整路徑，載入就會變成 0.5 秒秒開 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { 
+      font-family: 'Noto Sans TC', 'Noto Sans KR', sans-serif; 
+      background-color: #f8fafc;
+      background-size: cover;
+      background-position: center;
+      background-attachment: fixed;
+      transition: background 0.3s ease;
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(10px);
+    }
+    .tag-active { 
+      background-color: #6366f1 !important; 
+      color: white !important; 
+      border-color: #6366f1 !important; 
+    }
+  </style>
+</head>
+<body id="pageBody" class="text-slate-800 min-h-screen">
+
+  <header class="bg-white/90 backdrop-blur-md border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <span class="bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-black px-2.5 py-1 rounded-lg text-xs tracking-wider">DIVE SEARCH</span>
+        <h1 class="text-lg md:text-xl font-black tracking-tight text-slate-900">IVE 名場面搜尋庫</h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openModal('themeModal')" class="bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold px-3 py-1.5 rounded-full text-xs transition border border-purple-200">
+          🎨 背景設定
+        </button>
+        <button onclick="openModal('submitModal')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3.5 py-1.5 rounded-full text-xs transition shadow-sm">
+          ＋ 投稿名場面
+        </button>
+        <button onclick="toggleSavedView()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-1.5 rounded-full text-xs transition">
+          ★ 單字本 (<span id="savedCount">0</span>)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-6">
+    <section id="heroBanner" class="relative rounded-3xl overflow-hidden shadow-md mb-6 bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-900 text-white min-h-[200px] flex items-end p-6 md:p-8 bg-cover bg-center">
+      <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent"></div>
+      <div class="relative z-10 w-full flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <span class="inline-block bg-white/20 backdrop-blur-sm text-white text-[11px] font-bold px-3 py-1 rounded-full mb-2">1,2,3 IVE · ARCH·IVE · 直播精華</span>
+          <h2 id="bannerTitle" class="text-2xl md:text-3xl font-black tracking-tight">這是哪一集？她們在說什麼？</h2>
+          <p id="bannerSubtitle" class="text-xs md:text-sm text-slate-200 mt-1">上傳截圖或 GIF 動圖、搜尋經典台詞，秒找 IVE 名場面出處與韓文解析</p>
+        </div>
+        
+      </div>
+    </section>
+    <section class="glass-card rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6 mb-6">
+      <div class="flex flex-col md:flex-row gap-3">
+        <input 
+          type="text" 
+          id="searchInput" 
+          oninput="filterClips()"
+          placeholder="輸入成員名稱、台詞關鍵字、中文意思、集數（如：EP.3、가을、安不發音、れい、lucky vicky、Liz、李賢瑞）..." 
+          class="flex-1 border border-slate-300 rounded-xl px-4 py-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
+        <label class="cursor-pointer bg-slate-900 hover:bg-slate-800 text-white font-bold px-5 py-3 rounded-xl text-sm flex items-center justify-center gap-2 transition shrink-0 shadow-sm">
+          <span>📷 上傳截圖 / GIF 搜片</span>
+          <input type="file" accept="image/png, image/jpeg, image/webp, image/gif" class="hidden" onchange="handleMediaUpload(event)">
+        </label>
+      </div>
+      <!-- 錯字自動糾正提示列 -->
+      <div id="typoSuggestionBox" class="hidden mt-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-2.5 text-xs flex items-center justify-between">
+        <span id="typoSuggestionText"></span>
+        <button onclick="applySuggestedTag()" id="typoActionBtn" class="ml-3 bg-amber-500 hover:bg-amber-600 text-white font-bold px-3 py-1 rounded-lg transition shrink-0">
+          一鍵篩選此標籤
+        </button>
+      </div>
+
+      <div id="mediaSearchPanel" class="hidden mt-4 bg-indigo-50/90 border border-indigo-200 rounded-2xl p-4">
+        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5">
+            <div class="relative shrink-0">
+              <img id="mediaPreview" class="w-20 h-20 object-cover rounded-xl border-2 border-indigo-400 shadow-sm bg-black" src="" alt="上傳預覽">
+              <span id="gifBadge" class="hidden absolute -top-2 -right-2 bg-purple-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow">GIF 動圖</span>
+            </div>
+            <div class="text-xs space-y-1">
+              <p class="font-bold text-indigo-900 text-sm">✨ 已載入圖片進行比對（本機處理不佔雲端空間）</p>
+              <p class="text-slate-600">請在上方輸入圖片上的<strong>韓文/中文字幕</strong>，或點選下方常見畫面特徵快速篩選：</p>
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                <button onclick="quickFilterFromMedia('1,2,3 IVE')" class="bg-white hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-lg font-medium transition">1,2,3 IVE 團綜</button>
+                <button onclick="quickFilterFromMedia('ARCH·IVE')" class="bg-white hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-lg font-medium transition">2026 ARCH·IVE</button>
+                <button onclick="quickFilterFromMedia('遊戲')" class="bg-white hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-lg font-medium transition">玩遊戲崩潰</button>
+                <button onclick="quickFilterFromMedia('直播')" class="bg-white hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-lg font-medium transition">回歸/生日直播</button>
+              </div>
+            </div>
+          </div>
+          <button onclick="clearMediaSearch()" class="text-xs text-slate-500 hover:text-rose-600 underline shrink-0 self-end sm:self-center">清除圖片</button>
+        </div>
+      </div>
+
+      <div id="filterTagBar" class="mt-4 pt-4 border-t border-slate-200/70 flex flex-wrap items-center gap-2"></div>
+    </section>
+
+    <section id="savedVocabSection" class="hidden bg-amber-50/95 backdrop-blur-md border border-amber-200 rounded-2xl p-6 mb-6">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold text-amber-900">★ 我收藏的 DIVE 韓文單字卡</h2>
+        <button onclick="toggleSavedView()" class="text-xs text-amber-700 underline">關閉單字本</button>
+      </div>
+      <div id="savedVocabList" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"></div>
+    </section>
+
+    <div id="clipsContainer" class="space-y-5">
+      <div class="glass-card rounded-2xl p-10 text-center text-slate-400 text-sm">正在連線資料庫載入 IVE 名場面...</div>
+    </div>
+  </main>
+
+    <div id="themeModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl">
+      <div class="flex justify-between items-center mb-4 pb-2 border-b">
+        <h3 class="text-base font-bold">🎨 選擇網頁背景顏色</h3>
+        <button onclick="closeModal('themeModal')" class="text-slate-400 text-2xl leading-none">&times;</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2 mb-4">
+        <button type="button" onclick="applyUserBg('#f8fafc')" class="border border-slate-200 py-2.5 rounded-lg text-xs font-medium bg-slate-50">純淨淺灰</button>
+        <button type="button" onclick="applyUserBg('linear-gradient(135deg, #eef2ff, #f3e8ff)')" class="border border-purple-200 py-2.5 rounded-lg text-xs font-medium bg-purple-50 text-purple-800">星河淺紫</button>
+        <button type="button" onclick="applyUserBg('#0f172a')" class="border border-slate-700 py-2.5 rounded-lg text-xs font-medium bg-slate-900 text-white">暗黑應援</button>
+      </div>
+      <button type="button" onclick="closeModal('themeModal')" class="w-full py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold">關閉</button>
+    </div>
+  </div>
+
+  <div id="submitModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl my-8">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-lg font-bold">＋ 投稿 IVE 團綜名場面</h3>
+        <button onclick="closeModal('submitModal')" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">&times;</button>
+      </div>
+      <form onsubmit="submitNewClip(event)" class="space-y-3 text-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="sm:col-span-2">
+            <label class="block font-medium mb-1">節目與集數 *</label>
+            <input type="text" id="newSource" required placeholder="例如：1,2,3 IVE 第4季 EP.3" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+          </div>
+          <div>
+            <label class="block font-medium mb-1">時間點 *</label>
+            <input type="text" id="newTimestamp" required placeholder="例如：14:25" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+          </div>
+        </div>
+        <div>
+          <label class="block font-medium mb-1">YouTube 影片連結（選填）</label>
+          <input type="url" id="newUrl" placeholder="https://youtube.com..." class="w-full border border-slate-300 rounded-lg px-3 py-2">
+        </div>
+        <div>
+          <label class="block font-medium mb-1">發生什麼事（情境簡述）*</label>
+          <textarea id="newStory" required rows="2" placeholder="簡短說明前因後果與笑點..." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="block font-medium mb-1">經典韓文台詞 *</label>
+            <input type="text" id="newKo" required placeholder="例如：진짜 어이가 없네" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+          </div>
+          <div>
+            <label class="block font-medium mb-1">繁體中文翻譯 *</label>
+            <input type="text" id="newZh" required placeholder="例如：真的太無語了" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+          </div>
+        </div>
+        <div>
+          <label class="block font-medium mb-1">你的 DIVE 社群帳號或暱稱 *</label>
+          <input type="text" id="newContributor" required placeholder="例如：@dive_tw" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+        </div>
+        <div>
+          <label class="block font-medium mb-1">選擇標籤（可多選）</label>
+          <div class="flex flex-wrap gap-2" id="modalTags"></div>
+          <div id="modalTags" class="flex flex-wrap gap-2"></div>
+          <!-- 👇 新增這一行：讓粉絲自己輸入其他綜藝節目標籤 👇 -->
+          <input type="text" id="customNewTag" placeholder="沒有適合的標籤？可手動輸入新標籤（例如：#地球娛樂室 #認識的哥哥，多個請用空格隔開）" class="mt-2 w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        </div>
+        <div class="pt-3 flex justify-end gap-2">
+          <button type="button" onclick="closeModal('submitModal')" class="px-4 py-2 rounded-lg text-slate-600 hover:bg-slate-100">取消</button>
+          <button type="submit" id="submitBtn" class="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700">送出審核</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden fixed bottom-5 right-5 bg-slate-900 text-white text-sm px-4 py-2.5 rounded-xl shadow-lg z-50"></div>
+  <script>
+    // ==========================================
+    // ⚙️ 【站長設定區】請填入你的 Supabase URL 與 Key
+    // ==========================================
+    const SUPABASE_URL = 'https://ahvprhvjcvmfltquibwv.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_69kXPeeZkHCuQ0h3Ng5RuA_40kpNRle';
+
+     // 集中管理全站標籤（成員與公司採中／韓／英並列，不佔版面）
+    const SITE_TAGS = [
+      '#123IVE',
+      '#IVE ON · BEHIND',
+      '#IVE LOG · VLOG',
+      '#官方直播 · LIVE',
+      '#ARCH·IVE',
+      '#STARSHIP · 星船 · 스타쉽',
+      '#安俞真 ·  안유진 · AN YUJIN · 安不發音',
+      '#Gaeul · 가을 · 金秋天',
+      '#Rei · 레이 · 直井怜',
+      '#張員瑛 · 장원영 · JANG WONYOUNG',
+      '#Liz · 리즈 · 金志垣 · Elizabeth Helga Müller',
+      '#Leeseo · 이서 · 李賢瑞',
+      '#名場面',
+      '#遊戲黑洞',
+      '#成員互虧',
+      '#搞笑',
+      '#直播',
+      '#名言金句',
+      '#感性時間',
+      '#團魂'
+    ];
+    // ==========================================
+
+    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let allClips = [];
+    let currentTag = 'ALL';
+    let savedVocab = JSON.parse(localStorage.getItem('iveSavedVocab') || '[]');
+    let tempBannerData = '';
+    let tempBgData = '';
+
+     function initTagUI() {
+      const filterBar = document.getElementById('filterTagBar');
+      const modalTags = document.getElementById('modalTags');
+
+      filterBar.innerHTML = `<span class="text-xs font-bold text-slate-400 mr-1">名場面標籤：</span>` +
+        `<button onclick="selectTag('ALL')" class="tag-btn tag-active whitespace-nowrap text-xs border border-slate-200 bg-white px-3 py-1 rounded-full text-slate-600 hover:bg-slate-50 transition" data-tag="ALL">全部名場面</button>` +
+        SITE_TAGS.map(tag => `<button onclick="selectTag('${tag}')" class="tag-btn whitespace-nowrap text-xs border border-slate-200 bg-white px-3 py-1 rounded-full text-slate-600 hover:bg-slate-50 transition" data-tag="${tag}">${tag}</button>`).join('');
+
+      modalTags.innerHTML = SITE_TAGS.map(tag => `
+        <label class="text-xs bg-slate-100 px-2.5 py-1 rounded-full cursor-pointer inline-flex items-center">
+          <input type="checkbox" value="${tag}" class="mr-1">${tag.replace('#', '')}
+        </label>
+      `).join('');
+    }
+    // 1. 粉絲切換本機背景顏色
+    function applyUserBg(bgColor) {
+      document.getElementById('pageBody').style.background = bgColor;
+      localStorage.setItem('iveUserBg', bgColor);
+      closeModal('themeModal');
+    }
+
+    // 2. 從 Supabase 讀取站長設定的全站封面 GIF 與大標題
+    async function loadGlobalSiteSettings() {
+      const savedBg = localStorage.getItem('iveUserBg');
+      if (savedBg) document.getElementById('pageBody').style.background = savedBg;
+
+      const { data } = await supabaseClient.from('site_settings').select('*').eq('id', 1).single();
+      if (data) {
+        if (data.banner_url) document.getElementById('heroBanner').style.backgroundImage = `url('${data.banner_url}')`;
+        if (data.banner_title) document.getElementById('bannerTitle').innerText = data.banner_title;
+      }
+    }
+
+       function handleMediaUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const isGif = file.type === 'image/gif';
+      document.getElementById('gifBadge').classList.toggle('hidden', !isGif);
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        document.getElementById('mediaPreview').src = e.target.result;
+        document.getElementById('mediaSearchPanel').classList.remove('hidden');
+        document.getElementById('searchInput').focus();
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function quickFilterFromMedia(keyword) {
+      document.getElementById('searchInput').value = keyword;
+      filterClips();
+    }
+
+    function clearMediaSearch() {
+      document.getElementById('mediaSearchPanel').classList.add('hidden');
+      document.getElementById('searchInput').value = '';
+      filterClips();
+    }
+
+    function formatHandle(name) {
+      if (!name || !name.trim()) return '@熱心DIVE';
+      const clean = name.trim();
+      return clean.startsWith('@') ? clean : `@${clean}`;
+    }
+    async function fetchClips() {
+      const { data, error } = await supabaseClient
+        .from('clips')
+        .select('*')
+        .eq('is_approved', true)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        document.getElementById('clipsContainer').innerHTML = `<div class="glass-card text-rose-600 p-6 rounded-2xl text-sm">載入資料失敗，請確認 Supabase URL 與 Key 是否正確填寫。</div>`;
+        return;
+      }
+      allClips = data || [];
+    // 自動將資料庫中出現的「新綜藝節目標籤」同步到首頁篩選列
+    function syncDynamicTags() {
+      const dbTags = new Set(SITE_TAGS);
+      allClips.forEach(clip => {
+        if (clip.tags) {
+          clip.tags.split(',').map(t => t.trim()).filter(Boolean).forEach(t => dbTags.add(t));
+        }
+      });
+
+      const filterBar = document.getElementById('filterTagBar');
+      filterBar.innerHTML = `<span class="text-xs font-bold text-slate-400 mr-1">名場面標籤：</span>` +
+        `<button onclick="selectTag('ALL')" class="tag-btn ${currentTag === 'ALL' ? 'tag-active' : ''} whitespace-nowrap text-xs border border-slate-200 bg-white px-3 py-1 rounded-full text-slate-600 hover:bg-slate-50 transition" data-tag="ALL">全部名場面</button>` +
+        Array.from(dbTags).map(tag => `
+          <button onclick="selectTag('${tag}')" class="tag-btn ${currentTag === tag ? 'tag-active' : ''} whitespace-nowrap text-xs border border-slate-200 bg-white px-3 py-1 rounded-full text-slate-600 hover:bg-slate-50 transition" data-tag="${tag}">${tag}</button>
+        `).join('');
+    }
+      filterClips();
+    }
+    // 自動將時間點（如 14:25 或 1:05:30）結合進 YouTube 網址，實現點擊直接空降該秒數
+    function buildTimestampUrl(rawUrl, timestampStr) {
+      if (!rawUrl) return '';
+      if (!timestampStr) return rawUrl;
+
+      // 支援「分:秒」或「時:分:秒」格式（也兼容全形冒號 ：）
+      const parts = timestampStr.trim().replace(/：/g, ':').split(':').map(Number);
+      if (parts.some(isNaN)) return rawUrl;
+
+      let totalSeconds = 0;
+      if (parts.length === 2) {
+        totalSeconds = parts[0] * 60 + parts[1];
+      } else if (parts.length === 3) {
+        totalSeconds = parts[0] * 3600 + parts[1] * 60 + parts[2];
+      } else {
+        return rawUrl;
+      }
+
+      // 僅針對 YouTube 網址自動加上時間參數（若原網址已有時間參數則不重複覆蓋）
+      if ((rawUrl.includes('youtube.com') || rawUrl.includes('youtu.be')) && !rawUrl.includes('t=')) {
+        const connector = rawUrl.includes('?') ? '&' : '?';
+        return `${rawUrl}${connector}t=${totalSeconds}s`;
+      }
+      return rawUrl;
+    }
+
+    function renderClips(data) {
+      const container = document.getElementById('clipsContainer');
+      if (data.length === 0) {
+        container.innerHTML = `<div class="glass-card rounded-2xl p-10 text-center text-slate-500 border border-slate-200">找不到符合條件的名場面，歡迎點擊「＋ 投稿名場面」新增第一筆 DIVE 紀錄！</div>`;
+        return;
+      }
+
+      container.innerHTML = data.map(clip => {
+        const tagList = clip.tags ? clip.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
+        const vocabList = Array.isArray(clip.vocab) ? clip.vocab : [];
+        const contributorText = formatHandle(clip.contributor);
+        const reviewerText = clip.reviewer ? ` ／ ${formatHandle(clip.reviewer)} 審核` : '';
+
+        return `
+          <article class="glass-card rounded-2xl shadow-sm border border-slate-200 p-6 hover:border-indigo-300 transition">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2">
+                <span class="bg-slate-900 text-white font-bold text-xs px-3 py-1 rounded-md">📺 ${clip.source}</span>
+                ${clip.timestamp ? `<span class="bg-rose-50 text-rose-600 font-bold text-xs px-2.5 py-1 rounded-md">⏱ ${clip.timestamp}</span>` : ''}
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="copyClipInfo(${clip.id})" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold transition">
+                  📋 複製出處
+                </button>
+                ${clip.url ? `<a href="${buildTimestampUrl(clip.url, clip.timestamp)}" target="_blank" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-bold transition">▶ 看原片</a>` : ''}
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5 mb-3">
+              ${tagList.map(tag => `<span onclick="selectTag('${tag}')" class="cursor-pointer text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-0.5 rounded-full transition">${tag}</span>`).join('')}
+            </div>
+
+            <div class="bg-slate-50/90 rounded-xl p-3.5 mb-4 border border-slate-200/70">
+              <p class="text-xs font-bold text-slate-500 mb-1">💡 當時發生什麼事：</p>
+              <p class="text-sm text-slate-700 leading-relaxed">${clip.story}</p>
+            </div>
+
+            <div class="mb-4 pl-3 border-l-4 border-indigo-500">
+              <p class="text-lg font-bold text-slate-900 mb-1">${clip.ko}</p>
+              <p class="text-sm font-medium text-indigo-700">${clip.zh}</p>
+            </div>
+
+            ${vocabList.length > 0 ? `
+              <div class="mb-4">
+                <p class="text-xs font-bold text-slate-400 mb-2">📚 重點單字與流行語解析（點擊 ★ 收藏）：</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  ${vocabList.map(v => {
+                    const isSaved = savedVocab.some(item => item.word === v.word);
+                    return `
+                      <div class="border border-slate-200 rounded-xl p-3 bg-white flex justify-between items-start gap-2">
+                        <div>
+                          <div class="flex items-center gap-2">
+                            <span class="font-bold text-slate-900 text-sm">${v.word}</span>
+                            ${v.base ? `<span class="text-[11px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">${v.base}</span>` : ''}
+                          </div>
+                          <p class="text-xs font-bold text-indigo-600 mt-1">${v.meaning}</p>
+                          ${v.note ? `<p class="text-[11px] text-slate-500 mt-0.5">${v.note}</p>` : ''}
+                        </div>
+                        <button onclick='toggleSaveVocab(${JSON.stringify(v).replace(/'/g, "&#39;")})' class="text-lg leading-none ${isSaved ? 'text-amber-400' : 'text-slate-300 hover:text-amber-400'}">★</button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="pt-3 border-t border-slate-200/70 flex items-center justify-between text-xs text-slate-400">
+              <span>✨ 本條目由 <strong class="text-slate-600 font-bold">${contributorText}</strong> 貢獻${reviewerText}</span>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+        // IVE 成員與經紀公司別名判別字典（輸入任一語言或暱稱都能互通搜尋）
+    const IVE_ALIASES = {
+      'starship': ['starship', '星船', '스타쉽', '스타쉽엔터테인먼트'],
+      '安俞真': ['安俞真', '安兪眞', '俞真', '兪眞', '유진', '안유진', 'yujin', 'an yujin', '隊長', '安叮叮', '俞真尼', '兪眞尼', '유진이', '유진니', '(an)'],
+      'gaeul': ['gaeul', '秋天', '金秋天', '가을', '김가을', '大姐', '球球姐'],
+      'rei': ['rei', '怜', '直井怜', '레이', '怜師', '金怜', '나오이레이', 'なおいれい', 'れい', '暴走豚鼠'],
+      '張員瑛': ['張員瑛', '員瑛', '원영', '장원영', 'wonyoung', 'lucky vicky', '跳飛機', '跳傘'],
+      'liz': ['liz', '栗子', '金志垣', '리즈', '김지원', 'Elizabeth Helga Müller', '德國人', '伊莉莎白', 'Elizabeth'],
+      'leeseo': ['leeseo', '賢瑞', '李賢瑞', '이서', '이현서', '忙內', '離線瑞', '瑞寶', '外星人']
+    };
+
+    function expandKeywords(rawKeyword) {
+      const kw = rawKeyword.toLowerCase().trim();
+      if (!kw) return [];
+      let searchTerms = [kw];
+      for (const group of Object.values(IVE_ALIASES)) {
+        if (group.some(alias => alias.includes(kw) || kw.includes(alias))) {
+          searchTerms = searchTerms.concat(group);
+        }
+      }
+      return [...new Set(searchTerms)];
+    }
+
+       const IVE_SMART_DICTIONARY = [
+      { canonical: 'STARSHIP · 스타쉽', tag: '#STARSHIP · 스타쉽', aliases: ['starship', 'starshp', 'starhip', '星船', '스타쉽', '스타쉽엔터테인먼트'] },
+      { canonical: '安兪真 · 안유진 · YUJIN', tag: '#安兪真 · 안유진 · YUJIN', aliases: ['安俞真', '安兪眞', '安兪真', '安瑜真', '俞真', '兪眞', '兪真', '瑜真', '유진', '안유진', 'yujin', 'anyujin', 'an yujin', '隊長', '安叮叮', '安狗狗', '俞真尼', '兪眞尼', '유진이', '유진니', '(an)'] },
+      { canonical: 'Gaeul · 가을 · 秋天', tag: '#Gaeul · 가을 · 秋天', aliases: ['gaeul', 'gaul', 'gael', '秋天', '金秋天', '秋日', '가을', '김가을', '大姐', '球球姐'] },
+      { canonical: 'Rei · 레이 · 怜', tag: '#Rei · 레이 · 怜', aliases: ['rei', 'rie', '怜', '直井怜', '레이', '怜師', '金怜', '나오이레이', 'なおいれい', 'れい', '暴走豚鼠'] },
+      { canonical: '張員瑛 · 장원영 · WONYOUNG', tag: '#張員瑛 · 장원영 · WONYOUNG', aliases: ['張員瑛', '張元瑛', '張圓瑛', '張員英', '員瑛', '元瑛', '圓瑛', '원영', '장원영', 'wonyoung', 'wonyung', 'wonyong', 'lucky vicky', 'luckyvicky', '跳飛機', '跳傘', '小員'] },
+      { canonical: 'Liz · 리즈 · 栗子', tag: '#Liz · 리즈 · 栗子', aliases: ['liz', 'lizz', '栗子', '金志垣', '金智媛', '麗茲', '리즈', '김지원', 'elizabeth helga müller', 'elizabeth helga muller', '德國人', '伊莉莎白', 'elizabeth'] },
+      { canonical: 'Leeseo · 이서 · 賢瑞', tag: '#Leeseo · 이서 · 賢瑞', aliases: ['leeseo', 'leseo', 'leeso', '賢瑞', '李賢瑞', '李瑞', '이서', '이현서', '忙內', '離線瑞', '瑞寶', '外星人'] },
+      { canonical: '1,2,3 IVE', tag: '#123IVE', aliases: ['123ive', '1,2,3 ive', '123 ive', '團綜', '一二三'] },
+      { canonical: 'IVE ON · BEHIND', tag: '#IVE ON · BEHIND', aliases: ['ive on', 'iveon', 'behind', '비하인드', '幕後', '花絮', '打歌幕後'] },
+      { canonical: 'IVE LOG · VLOG', tag: '#IVE LOG · VLOG', aliases: ['ive log', 'ivelog', 'vlog', 'blog', '아이브로그', '브이로그', '日常', '日誌'] },
+      { canonical: '官方直播 · LIVE', tag: '#官方直播 · LIVE', aliases: ['live', '라이브', '直播', '生日直播', '回歸直播', 'berriz'] },
+      { canonical: 'ARCH·IVE', tag: '#ARCH·IVE', aliases: ['archive', 'arch ive', 'arch·ive'] }
+    ];
+
+    let suggestedTagToApply = '';
+
+    function getEditDistance(a, b) {
+      if (Math.abs(a.length - b.length) > 2) return 99;
+      const matrix = Array.from({ length: b.length + 1 }, (_, i) => [i]);
+      for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
+      for (let i = 1; i <= b.length; i++) {
+        for (let j = 1; j <= a.length; j++) {
+          matrix[i][j] = b[i - 1] === a[j - 1]
+            ? matrix[i - 1][j - 1]
+            : Math.min(matrix[i - 1][j - 1] + 1, matrix[i][j - 1] + 1, matrix[i - 1][j] + 1);
+        }
+      }
+      return matrix[b.length][a.length];
+    }
+    function detectSmartMatch(rawKeyword) {
+      const kw = rawKeyword.toLowerCase().trim();
+      if (!kw) return { terms: [], matchedEntity: null };
+
+      let matchedEntity = null;
+      let searchTerms = [kw];
+
+      for (const item of IVE_SMART_DICTIONARY) {
+        const exactHit = item.aliases.some(alias => {
+          const a = alias.toLowerCase();
+          return a === kw || (kw.length >= 2 && a.includes(kw));
+        });
+
+        const fuzzyHit = kw.length >= 4 && item.aliases.some(alias => {
+          const a = alias.toLowerCase();
+          return /^[a-z0-9\s]+$/i.test(a) && a.length >= 4 && getEditDistance(kw, a) <= 2;
+        });
+
+        if (exactHit || fuzzyHit) {
+          matchedEntity = item;
+          searchTerms = searchTerms.concat(item.aliases.map(a => a.toLowerCase()));
+          break;
+        }
+      }
+      return { terms: [...new Set(searchTerms)], matchedEntity };
+    }
+
+    function applySuggestedTag() {
+      if (suggestedTagToApply) {
+        document.getElementById('searchInput').value = '';
+        document.getElementById('typoSuggestionBox').classList.add('hidden');
+        selectTag(suggestedTagToApply);
+      }
+    }
+
+    function filterClips() {
+      const rawKeyword = document.getElementById('searchInput').value;
+      const { terms, matchedEntity } = detectSmartMatch(rawKeyword);
+      const typoBox = document.getElementById('typoSuggestionBox');
+
+      if (matchedEntity && rawKeyword.trim().length > 0) {
+        suggestedTagToApply = matchedEntity.tag;
+        document.getElementById('typoSuggestionText').innerHTML = `💡 系統自動判別你想查詢：<strong>${matchedEntity.canonical}</strong>（已同步顯示相關片段）`;
+        typoBox.classList.remove('hidden');
+      } else {
+        suggestedTagToApply = '';
+        typoBox.classList.add('hidden');
+      }
+
+      const filtered = allClips.filter(clip => {
+        const matchTag = currentTag === 'ALL' || (clip.tags && clip.tags.includes(currentTag));
+        if (terms.length === 0) return matchTag;
+
+        const searchableText = [
+          clip.ko,
+          clip.zh,
+          clip.story,
+          clip.source,
+          clip.tags,
+          clip.contributor
+        ].filter(Boolean).join(' ').toLowerCase();
+
+        const matchKeyword = terms.some(term => searchableText.includes(term));
+        return matchTag && matchKeyword;
+      });
+      renderClips(filtered);
+    }
+
+    function selectTag(tag) {
+      currentTag = tag;
+      document.querySelectorAll('.tag-btn').forEach(btn => {
+        btn.classList.toggle('tag-active', btn.dataset.tag === tag);
+      });
+      filterClips();
+    }
+
+    async function submitNewClip(e) {
+      e.preventDefault();
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      btn.innerText = '傳送中...';
+
+            const checkedTags = Array.from(document.querySelectorAll('#modalTags input:checked')).map(cb => cb.value);
+      
+      // 讀取粉絲手動輸入的自訂標籤，並自動補上 # 符號
+      const rawCustomTags = document.getElementById('customNewTag').value.trim();
+      const customTagList = rawCustomTags
+        ? rawCustomTags.split(/[\s,，]+/).map(t => t.trim()).filter(Boolean).map(t => t.startsWith('#') ? t : `#${t}`)
+        : [];
+
+      const finalTags = [...new Set([...checkedTags, ...customTagList])];
+
+      const newEntry = {
+        source: document.getElementById('newSource').value.trim(),
+        timestamp: document.getElementById('newTimestamp').value.trim(),
+        url: document.getElementById('newUrl').value.trim(),
+        story: document.getElementById('newStory').value.trim(),
+        ko: document.getElementById('newKo').value.trim(),
+        zh: document.getElementById('newZh').value.trim(),
+        contributor: formatHandle(document.getElementById('newContributor').value),
+        tags: finalTags.length ? finalTags.join(', ') : '#123IVE',
+        vocab: [],
+        is_approved: false
+      };
+
+
+      const { error } = await supabaseClient.from('clips').insert([newEntry]);
+      btn.disabled = false;
+      btn.innerText = '送出審核';
+
+      if (error) {
+        showToast('❌ 投稿失敗：' + error.message);
+        return;
+      }
+
+      closeModal('submitModal');
+      e.target.reset();
+      showToast('🎉 投稿成功！待審核通過後就會公開顯示並標註你的署名。');
+    }
+
+    function copyClipInfo(id) {
+      const clip = allClips.find(c => c.id === id);
+      const text = `📺 出處：${clip.source}（${clip.timestamp}）\n💡 情境：${clip.story}\n💬 台詞：「${clip.ko}」\n🇹🇼 翻譯：${clip.zh}\n✨ 貢獻：${formatHandle(clip.contributor)}`;
+      navigator.clipboard.writeText(text);
+      showToast('📋 已複製出處與翻譯，可直接貼到社群回覆！');
+    }
+
+    function toggleSaveVocab(vocabObj) {
+      const idx = savedVocab.findIndex(v => v.word === vocabObj.word);
+      if (idx > -1) savedVocab.splice(idx, 1);
+      else savedVocab.push(vocabObj);
+      localStorage.setItem('iveSavedVocab', JSON.stringify(savedVocab));
+      updateSavedUI();
+      filterClips();
+    }
+
+    function updateSavedUI() {
+      document.getElementById('savedCount').innerText = savedVocab.length;
+      const list = document.getElementById('savedVocabList');
+      list.innerHTML = savedVocab.length === 0
+        ? `<p class="text-xs text-amber-700 col-span-full">目前還沒有收藏任何單字，點擊卡片上的「★」即可加入複習！</p>`
+        : savedVocab.map(v => `
+            <div class="bg-white border border-amber-200 rounded-xl p-3 flex justify-between items-start">
+              <div>
+                <p class="font-bold text-sm text-slate-900">${v.word}</p>
+                <p class="text-xs text-indigo-600 font-bold">${v.meaning}</p>
+                <p class="text-[11px] text-slate-500 mt-1">${v.note || ''}</p>
+              </div>
+              <button onclick='toggleSaveVocab(${JSON.stringify(v).replace(/'/g, "&#39;")})' class="text-xs text-slate-400 hover:text-rose-500">移除</button>
+            </div>
+          `).join('');
+    }
+
+    function toggleSavedView() {
+      document.getElementById('savedVocabSection').classList.toggle('hidden');
+      updateSavedUI();
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.innerText = msg;
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 3500);
+    }
+
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    initTagUI();
+    loadGlobalSiteSettings();
+    updateSavedUI();
+    fetchClips();
+  </script>
+</body>
+</html>

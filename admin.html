@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>站長與小幫手審核後台 | DIVE SEARCH</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    @import url('https://googleapis.com');
+    body { font-family: 'Noto Sans TC', 'Noto Sans KR', sans-serif; background-color: #f1f5f9; }
+  </style>
+</head>
+<body class="text-slate-800 pb-12">
+
+  <div id="loginSection" class="min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-md border border-slate-200 max-w-sm w-full p-6">
+      <div class="text-center mb-6">
+        <span class="bg-slate-900 text-white text-xs font-bold px-2.5 py-1 rounded">ADMIN PANEL</span>
+        <h1 class="text-xl font-bold mt-2">IVE 名場面審核後台登入</h1>
+        <p class="text-xs text-slate-500 mt-1">請使用 Supabase 管理員 Email 帳號登入</p>
+      </div>
+      <form onsubmit="handleLogin(event)" class="space-y-4 text-sm">
+        <div>
+          <label class="block font-medium mb-1">管理員 Email</label>
+          <input type="email" id="adminEmail" required placeholder="admin@example.com" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5">
+        </div>
+        <div>
+          <label class="block font-medium mb-1">密碼</label>
+          <input type="password" id="adminPassword" required placeholder="••••••••" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5">
+        </div>
+        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl transition">
+          登入審核系統
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div id="dashboardSection" class="hidden">
+    <header class="bg-slate-900 text-white sticky top-0 z-30 px-4 py-3.5 shadow">
+      <div class="max-w-3xl mx-auto flex items-center justify-between">
+        <div>
+          <h1 class="font-bold text-base">📱 DIVE SEARCH 審核後台</h1>
+          <p class="text-[11px] text-slate-400" id="userBadge">已登入</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="loadAllClips(true)" class="text-xs bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg">重新整理</button>
+          <button onclick="handleLogout()" class="text-xs bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg">登出</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-3xl mx-auto px-4 pt-5">
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <label class="text-xs font-bold text-slate-600">✍️ 你的審核者署名（核准時自動寫入）：</label>
+        <input type="text" id="reviewerHandle" onchange="saveReviewerHandle()" placeholder="例如：@站長 或 @小幫手A" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm sm:w-56">
+      </div>
+   <!-- 站長專屬：全站封面 GIF 與大標題設定 -->
+   <div class="bg-white rounded-2xl p-4 border border-slate-200 mb-5 space-y-3">
+     <p class="text-xs font-bold text-indigo-700">🖼️ 全站主頁封面 GIF 與大標題設定（儲存後所有粉絲同步更新）</p>
+     <input type="url" id="adminBannerUrl" placeholder="貼上封面圖片或 GIF 網址 (https://...)" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs">
+     <div class="flex gap-2">
+       <input type="text" id="adminBannerTitle" placeholder="輸入主頁大標題" class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-xs">
+       <button onclick="saveGlobalBanner()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg text-xs shrink-0">儲存全站外觀</button>
+     </div>
+   </div>
+
+      <div class="flex gap-2 mb-4">
+        <button onclick="switchTab('pending')" id="tabPending" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-indigo-600 text-white shadow-sm">
+          ⏳ 待審核投稿 (<span id="pendingCount">0</span>)
+        </button>
+        <button onclick="switchTab('approved')" id="tabApproved" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-white text-slate-600 border border-slate-200">
+          ✅ 已公開上架 (<span id="approvedCount">0</span>)
+        </button>
+      </div>
+
+      <div id="adminClipsList" class="space-y-4"></div>
+    </main>
+  </div>
+  <div id="editModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl my-6 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center mb-3 pb-2 border-b">
+        <h3 class="font-bold text-base">✏️ 編輯內容與單字卡</h3>
+        <button onclick="closeEditModal()" class="text-slate-400 text-2xl leading-none">&times;</button>
+      </div>
+      <form onsubmit="saveClipEdit(event)" class="space-y-3 text-sm">
+        <input type="hidden" id="editId">
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block text-xs font-bold text-slate-500 mb-1">節目出處</label>
+            <input type="text" id="editSource" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 mb-1">時間點</label>
+            <input type="text" id="editTimestamp" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">YouTube 影片連結</label>
+          <input type="url" id="editUrl" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">標籤（用逗號分隔）</label>
+          <input type="text" id="editTags" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">情境簡述（發生什麼事）</label>
+          <textarea id="editStory" rows="2" required class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">韓文台詞</label>
+          <input type="text" id="editKo" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">繁體中文翻譯</label>
+          <input type="text" id="editZh" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">貢獻者署名</label>
+          <input type="text" id="editContributor" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div class="flex justify-between items-center mb-2">
+            <span class="text-xs font-bold text-slate-700">📚 單字卡設定（選填）</span>
+            <button type="button" onclick="addVocabRow()" class="text-xs bg-indigo-100 text-indigo-700 font-bold px-2.5 py-1 rounded-md">＋ 加一個單字</button>
+          </div>
+          <div id="vocabInputsContainer" class="space-y-2"></div>
+        </div>
+
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeEditModal()" class="px-4 py-2 rounded-lg text-slate-600 bg-slate-100">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold">儲存修改</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <script>
+    // ==========================================
+    // ⚙️ 【站長設定區】請填入你的 Supabase URL 與 Key
+    // ==========================================
+    const SUPABASE_URL = 'https://ahvprhvjcvmfltquibwv.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_69kXPeeZkHCuQ0h3Ng5RuA_40kpNRle';
+    // ==========================================
+
+    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let adminClips = [];
+    let currentTab = 'pending';
+
+    async function checkAuth() {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (session) {
+        document.getElementById('loginSection').classList.add('hidden');
+        document.getElementById('dashboardSection').classList.remove('hidden');
+        document.getElementById('userBadge').innerText = `管理員：${session.user.email}`;
+        document.getElementById('reviewerHandle').value = localStorage.getItem('reviewerHandle') || '@站長';
+        loadAllClips();
+        loadAdminBannerSettings();
+      }
+    }
+    async function loadAdminBannerSettings() {
+      const { data } = await supabaseClient.from('site_settings').select('*').eq('id', 1).single();
+      if (data) {
+        document.getElementById('adminBannerUrl').value = data.banner_url || '';
+        document.getElementById('adminBannerTitle').value = data.banner_title || '';
+      }
+    }
+
+    async function saveGlobalBanner() {
+      const banner_url = document.getElementById('adminBannerUrl').value.trim();
+      const banner_title = document.getElementById('adminBannerTitle').value.trim();
+      const { error } = await supabaseClient.from('site_settings').update({ banner_url, banner_title }).eq('id', 1);
+      if (error) alert('儲存失敗：' + error.message);
+      else alert('✅ 全站封面與大標題已更新！所有粉絲重新整理即可看到。');
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('adminEmail').value;
+      const password = document.getElementById('adminPassword').value;
+      const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) alert('登入失敗：' + error.message);
+      else checkAuth();
+    }
+
+    async function handleLogout() {
+      await supabaseClient.auth.signOut();
+      location.reload();
+    }
+
+    function saveReviewerHandle() {
+      localStorage.setItem('reviewerHandle', document.getElementById('reviewerHandle').value.trim());
+    }
+
+     async function loadAllClips(isManual = false) {
+   const { data, error } = await supabaseClient
+     .from('clips')
+     .select('*')
+     .order('created_at', { ascending: false });
+
+   if (error) {
+     alert('讀取失敗：' + error.message);
+     return;
+   }
+   adminClips = data || [];
+   renderAdminList();
+   if (isManual) alert('✅ 已同步更新資料！');
+ }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.getElementById('tabPending').className = tab === 'pending'
+        ? 'flex-1 py-2.5 rounded-xl font-bold text-sm bg-indigo-600 text-white shadow-sm'
+        : 'flex-1 py-2.5 rounded-xl font-bold text-sm bg-white text-slate-600 border border-slate-200';
+      document.getElementById('tabApproved').className = tab === 'approved'
+        ? 'flex-1 py-2.5 rounded-xl font-bold text-sm bg-indigo-600 text-white shadow-sm'
+        : 'flex-1 py-2.5 rounded-xl font-bold text-sm bg-white text-slate-600 border border-slate-200';
+      renderAdminList();
+    }
+
+    function renderAdminList() {
+      const pending = adminClips.filter(c => !c.is_approved);
+      const approved = adminClips.filter(c => c.is_approved);
+      document.getElementById('pendingCount').innerText = pending.length;
+      document.getElementById('approvedCount').innerText = approved.length;
+
+      const list = currentTab === 'pending' ? pending : approved;
+      const container = document.getElementById('adminClipsList');
+
+      if (list.length === 0) {
+        container.innerHTML = `<div class="bg-white rounded-2xl p-8 text-center text-slate-400 text-sm border border-slate-200">目前此分類沒有資料！</div>`;
+        return;
+      }
+  
+      container.innerHTML = list.map(clip => `
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+          <div class="flex justify-between items-start gap-2">
+            <div>
+              <span class="text-xs font-bold bg-slate-100 text-slate-700 px-2.5 py-1 rounded">${clip.source} (${clip.timestamp || '無時間'})</span>
+              <p class="text-xs text-indigo-600 font-medium mt-1.5">貢獻者：${clip.contributor || '@熱心DIVE'} ${clip.reviewer ? `｜ 審核者：${clip.reviewer}` : ''}</p>
+            </div>
+          </div>
+          <p class="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg">${clip.story}</p>
+          <div class="pl-2.5 border-l-4 border-indigo-500">
+            <p class="font-bold text-base text-slate-900">${clip.ko}</p>
+            <p class="text-sm text-indigo-700">${clip.zh}</p>
+          </div>
+          <div class="pt-2 border-t border-slate-100 flex flex-wrap gap-2">
+            <button onclick="openEditModal(${clip.id})" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 rounded-xl text-xs">
+              ✏️ 編輯 / 加單字
+            </button>
+            ${!clip.is_approved ? `
+              <button onclick="approveClip(${clip.id})" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs">
+                ✅ 核准上架
+              </button>
+            ` : `
+              <button onclick="unpublishClip(${clip.id})" class="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-bold py-2.5 rounded-xl text-xs">
+                ⏸ 退回待審核
+              </button>
+            `}
+            <button onclick="deleteClip(${clip.id})" class="bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold px-3.5 py-2.5 rounded-xl text-xs">
+              🗑️ 刪除
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function approveClip(id) {
+      const reviewerName = document.getElementById('reviewerHandle').value.trim() || '@站長';
+      const { error } = await supabaseClient
+        .from('clips')
+        .update({ is_approved: true, reviewer: reviewerName })
+        .eq('id', id);
+
+      if (error) alert('核准失敗（請確認你的帳號是否在 admins 名單內）：' + error.message);
+      else loadAllClips();
+    }
+
+    async function unpublishClip(id) {
+      const { error } = await supabaseClient.from('clips').update({ is_approved: false }).eq('id', id);
+      if (error) alert('操作失敗：' + error.message);
+      else loadAllClips();
+    }
+
+    async function deleteClip(id) {
+      if (!confirm('確定要永久刪除這筆投稿嗎？')) return;
+      const { error } = await supabaseClient.from('clips').delete().eq('id', id);
+      if (error) alert('刪除失敗：' + error.message);
+      else loadAllClips();
+    }
+
+    function openEditModal(id) {
+      const clip = adminClips.find(c => c.id === id);
+      document.getElementById('editId').value = clip.id;
+      document.getElementById('editSource').value = clip.source || '';
+      document.getElementById('editTimestamp').value = clip.timestamp || '';
+      document.getElementById('editUrl').value = clip.url || '';
+      document.getElementById('editTags').value = clip.tags || '';
+      document.getElementById('editStory').value = clip.story || '';
+      document.getElementById('editKo').value = clip.ko || '';
+      document.getElementById('editZh').value = clip.zh || '';
+      document.getElementById('editContributor').value = clip.contributor || '';
+
+      const vocabContainer = document.getElementById('vocabInputsContainer');
+      vocabContainer.innerHTML = '';
+      const vocabList = Array.isArray(clip.vocab) ? clip.vocab : [];
+      vocabList.forEach(v => addVocabRow(v));
+
+      document.getElementById('editModal').classList.remove('hidden');
+    }
+
+    function addVocabRow(v = { word: '', base: '', meaning: '', note: '' }) {
+      const div = document.createElement('div');
+      div.className = 'vocab-row bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5 relative';
+      div.innerHTML = `
+        <div class="grid grid-cols-2 gap-1.5">
+          <input type="text" placeholder="韓文單字" value="${v.word || ''}" class="v-word border border-slate-300 rounded px-2 py-1 text-xs">
+          <input type="text" placeholder="詞性/原形 (選填)" value="${v.base || ''}" class="v-base border border-slate-300 rounded px-2 py-1 text-xs">
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <input type="text" placeholder="中文意思" value="${v.meaning || ''}" class="v-meaning border border-slate-300 rounded px-2 py-1 text-xs">
+          <input type="text" placeholder="追星小筆記 (選填)" value="${v.note || ''}" class="v-note border border-slate-300 rounded px-2 py-1 text-xs">
+        </div>
+        <button type="button" onclick="this.parentElement.remove()" class="text-[11px] text-rose-500 underline">移除此單字</button>
+      `;
+      document.getElementById('vocabInputsContainer').appendChild(div);
+    }
+
+    async function saveClipEdit(e) {
+      e.preventDefault();
+      const id = document.getElementById('editId').value;
+      const vocabRows = Array.from(document.querySelectorAll('.vocab-row')).map(row => ({
+        word: row.querySelector('.v-word').value.trim(),
+        base: row.querySelector('.v-base').value.trim(),
+        meaning: row.querySelector('.v-meaning').value.trim(),
+        note: row.querySelector('.v-note').value.trim()
+      })).filter(v => v.word && v.meaning);
+
+      const updates = {
+        source: document.getElementById('editSource').value.trim(),
+        timestamp: document.getElementById('editTimestamp').value.trim(),
+        url: document.getElementById('editUrl').value.trim(),
+        tags: document.getElementById('editTags').value.trim(),
+        story: document.getElementById('editStory').value.trim(),
+        ko: document.getElementById('editKo').value.trim(),
+        zh: document.getElementById('editZh').value.trim(),
+        contributor: document.getElementById('editContributor').value.trim(),
+        vocab: vocabRows
+      };
+
+      const { error } = await supabaseClient.from('clips').update(updates).eq('id', id);
+      if (error) {
+        alert('儲存失敗：' + error.message);
+        return;
+      }
+      closeEditModal();
+      loadAllClips();
+    }
+
+    function closeEditModal() { document.getElementById('editModal').classList.add('hidden'); }
+
+    checkAuth();
+  </script>
+</body>
+</html>
